@@ -1,150 +1,79 @@
 #!/bin/bash
 # =============================================================================
-# Z-WAVE JS UI — CENTRAL BACKUP INTEGRATION EXAMPLE
-# Filename: central-backup-integration.sh
+# Z-WAVE JS UI — ISOLATED RETENTION TEST
 # Revision: R01
 # Revision date: 24 December 2026
 # SPDX-License-Identifier: MIT
 # =============================================================================
 # PURPOSE
-#   Collect a verified recovery snapshot produced by zwave_js_ui_backup.sh.
-#   Derived from the manually verified R22 central Docker backup function.
-#
+#   Exercise the actual prune_backups function with synthetic data only.
+#   No Docker commands, credentials or production backup paths are used.
 # USAGE
-#   Run as root after the producer has completed successfully:
-#     /bin/bash central-backup-integration.sh /path/to/existing/private/run
-#   The destination must be an existing root-owned mode 700 directory on
-#   trusted storage. A new zwave-js-ui subdirectory is created; no overwrite.
-#   For integration into another script, use the function below with DEST,
-#   ZWAVE_RECOVERY_DIR and log() defined, and check its return status.
-#
-# SECURITY AND LIMITATIONS
-#   Review DSM ACLs and parent directory access separately. Unix permissions
-#   alone do not establish effective DSM access. Contains sensitive recovery
-#   data: never publish the resulting payload. Do not run against untrusted
-#   directories. Requires Bash, flock, rsync, stat and standard utilities.
-#   Same-day snapshot required; 40960-byte NVM size is specific to the tested
-#   controller. Review both producer and consumer checks for other hardware.
-#   A failed copy may leave an incomplete destination; reject the entire run
-#   on nonzero exit and use a new destination for retry. A copied SUCCESS
-#   marker alone does not prove consumer success. No live Store fallback.
-#   No container restart, replication, retention or execution-log collection.
-#   Schedule after the producer (tested design: 01:15 producer, 02:00 consumer).
-#   The extracted function was tested within R22; this standalone wrapper
-#   has not been executed on DSM. Actual recovery remains untested.
+#   bash tests/retention_test.sh scripts/zwave_js_ui_backup.sh
+#   Run as an ordinary user. Requires Bash, awk, mktemp and standard utilities.
+#   Use only a trusted copy of the companion script: its extracted function
+#   is executed as shell code. Never source the complete backup script.
+# VALIDATION
+#   Four categories, 50 entries each, retain 45; protect an older entry,
+#   ignore unrelated files, symlinks and incomplete snapshots.
+#   This is a retention unit test, not a recovery or DSM integration test.
 # =============================================================================
 set -euo pipefail
+export LC_ALL=C
 umask 077
 
-ZWAVE_RECOVERY_DIR=/volume1/docker/monitoring/zwave-js-ui/recovery
+SOURCE=${1:-scripts/zwave_js_ui_backup.sh}
+[[ -f "$SOURCE" ]] || { echo 'FAIL: companion script missing' >&2; exit 1; }
+WORK=$(mktemp -d /tmp/zwave-retention.XXXXXXXX)
+trap 'rm -rf -- "$WORK"' EXIT
 
-log() { printf '%s %s\n' "$(date '+%F %T')" "$*" >&2; }
+# Extract only the function, never execute the production script itself.
+awk '/^prune_backups\(\) \{$/{active=1} active{print} active && /^\}$/{done=1; exit} END{if(!done) exit 1}' "$SOURCE" > "$WORK/function.sh"
+bash -n "$WORK/function.sh"
+source "$WORK/function.sh"
+KEEP_RUNS=45
+log() { printf '%s\n' "$*"; }
+fail() { echo "FAIL: $*" >&2; exit 1; }
 
-# R22 collection function (local loop variable added; logic retained).
-backup_zwave_js_ui() (
-  local dst="$DEST/zwave-js-ui"
-  local stamp src day diff nvm zip f
-  local -a files
+for kind in snapshot nvm store log; do
+  dir="$WORK/$kind"
+  mkdir "$dir"
+  entries=()
+  for ((i=0;i<50;i++)); do
+    printf -v sec '%02d' "$i"
+    case "$kind" in
+      snapshot) name="20261224T0100$sec"; mkdir "$dir/$name"; touch "$dir/$name/SUCCESS" ;;
+      nvm) name="NVM_202612240100$sec.bin"; touch "$dir/$name" ;;
+      store) name="store-backup_202612240100$sec.zip"; touch "$dir/$name" ;;
+      log) name="zwave_js_ui_backup_2026_12_24_01_00_$sec.log"; touch "$dir/$name" ;;
+    esac
+    entries+=("$name")
+  done
+  touch "$dir/unrelated.txt"
+  ln -s "$dir/unrelated.txt" "$dir/ignored-link"
+  # A matching-name symlink must also be ignored.
+  case "$kind" in
+    snapshot) link=20261224T010059; mkdir "$dir/20261224T010058" ;;
+    nvm) link=NVM_20261224010059.bin ;;
+    store) link=store-backup_20261224010059.zip ;;
+    log) link=zwave_js_ui_backup_2026_12_24_01_00_59.log ;;
+  esac
+  ln -s "$dir/unrelated.txt" "$dir/$link"
 
-  # Acquire the producer lock without creating a missing recovery directory.
-  if [ ! -f "$ZWAVE_RECOVERY_DIR/backup.lock" ]; then
-    log "ERROR Z-Wave recovery lock missing"
-    return 1
-  fi
-
-  exec 9<"$ZWAVE_RECOVERY_DIR/backup.lock" || return 1
-  if ! flock -n -s 9; then
-    log "ERROR Z-Wave recovery snapshot busy"
-    return 1
-  fi
-
-  # Validate the publication pointer and current backup day.
-
-
-  stamp=$(cat "$ZWAVE_RECOVERY_DIR/current") || return 1
-  day=$(date '+%F') || return 1
-  if [[ ! "$stamp" =~ ^[0-9]{8}T[0-9]{6}$ || "${stamp:0:8}" != "${day//-/}" ]]; then
-    log "ERROR Z-Wave snapshot pointer invalid or stale"
-    return 1
-  fi
-
-  src="$ZWAVE_RECOVERY_DIR/snapshots/$stamp"
-  if [[ ! -d "$src" || -L "$src" || ! -f "$src/SUCCESS" ]] ||
-    [[ $(cat "$src/SUCCESS") != "$day" ]]; then
-    log "ERROR Z-Wave snapshot missing or not marked successful today"
-    return 1
-  fi
-
-  # Validate required configuration and application backup manifest.
-  for f in store/settings.json store/users.json store/.session-secret backup-files.txt backup-result.json; do
-    if [ ! -s "$src/$f" ]; then
-      log "ERROR Z-Wave snapshot missing $f"
-      return 1
+  # Protect the oldest entry; expect entries 1–5 removed, 6–49 retained.
+  prune_backups "$dir" "$kind" "${entries[0]}" || fail "$kind pruning"
+  for ((i=0;i<50;i++)); do
+    if (( i>=1 && i<=5 )); then
+      [[ ! -e "$dir/${entries[i]}" ]] || fail "$kind unexpected retained entry $i"
+    else
+      [[ -e "$dir/${entries[i]}" ]] || fail "$kind missing entry $i"
     fi
   done
-
-  mapfile -t files < "$src/backup-files.txt" || return 1
-  if [[ ${#files[@]} != 2 ]]; then
-    log "ERROR Z-Wave backup manifest invalid"
-    return 1
+  [[ -f "$dir/unrelated.txt" && -L "$dir/ignored-link" && -L "$dir/$link" ]] || fail "$kind unrelated data changed"
+  if [[ "$kind" == snapshot ]]; then
+    [[ -d "$dir/20261224T010058" ]] || fail 'incomplete snapshot removed'
   fi
-
-  nvm=${files[0]}
-  zip=${files[1]}
-  if [[ ! "$nvm" =~ ^backups/nvm/NVM_[0-9]{14}\.bin$ ||
-        ! "$zip" =~ ^backups/store/store-backup_[0-9]{14}\.zip$ ]]; then
-    log "ERROR Z-Wave archive paths invalid"
-    return 1
-  fi
-
-  if [[ $(stat -c %s "$src/store/$nvm") != 40960 || ! -s "$src/store/$zip" ]]; then
-    log "ERROR Z-Wave application archives missing or invalid size"
-    return 1
-  fi
-
-  # Create a private destination before copying sensitive files.
-  if ! mkdir -m 700 "$dst"; then
-    log "ERROR cannot create private Z-Wave backup directory"
-    return 1
-  fi
-
-  # Copy the complete published snapshot, including its recovery metadata.
-  if ! rsync -a "$src/" "$dst/"; then
-    log "ERROR Z-Wave snapshot copy failed"
-    return 1
-  fi
-
-  # Independently compare contents and metadata under the producer lock.
-  diff=$(rsync -acni --delete "$src/" "$dst/") || return 1
-  if [[ -n "$diff" ]]; then
-    log "ERROR Z-Wave snapshot verification differs from source"
-    return 1
-  fi
-
-  if ! chmod 700 "$dst"; then
-    log "ERROR cannot protect Z-Wave backup directory"
-    return 1
-  fi
-
-  log "OK Z-Wave JS UI verified snapshot backed up: $stamp"
-)
-
-# Standalone example entry point.
-if [[ $# != 1 || $(id -u) != 0 ]]; then
-  log "Usage (as root): $0 /path/to/existing/private/run"
-  exit 1
-fi
-DEST=$1
-if [[ ! -d "$DEST" || -L "$DEST" || $(stat -c '%u:%a' "$DEST") != 0:700 ]]; then
-  log 'ERROR destination must be an existing root-owned mode 700 directory'
-  exit 1
-fi
-for cmd in flock rsync stat cat date; do
-  command -v "$cmd" >/dev/null || { log "ERROR missing command: $cmd"; exit 1; }
+  echo "PASS: $kind — 45 of 50 retained; protected and unrelated entries preserved"
 done
-if backup_zwave_js_ui; then
-  log 'Central Z-Wave snapshot collection successful'
-else
-  log 'ERROR central Z-Wave collection failed; reject this backup run'
-  exit 1
-fi
+
+echo 'PASS: all four retention categories (200 simulated entries, 20 removed)'

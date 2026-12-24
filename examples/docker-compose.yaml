@@ -1,1 +1,83 @@
-stub
+# =============================================================================
+# Z-WAVE JS UI — SYNOLOGY DOCKER COMPOSE EXAMPLE
+# =============================================================================
+# Filename: docker-compose.yaml
+# Revision: R01
+# Revision date: 24 December 2026
+# SPDX-License-Identifier: MIT
+# =============================================================================
+#
+# PURPOSE
+#   Deploy an independent Z-Wave JS UI instance on Synology Docker
+#   with persistent storage and Home Assistant connectivity.
+#
+# TESTED ENVIRONMENT
+#   Synology DS1522+
+#   Z-Wave JS UI 11.28.1
+#   Home Assistant Connect ZWA-2
+#   Home Assistant Connect AUX-2
+#
+# ACCESS
+#   Web interface: http://<Synology_IP>:8091
+#   Home Assistant WebSocket: ws://<Synology_IP>:3002
+#
+# PORT ALLOCATION
+#   Host TCP 8091 maps to container TCP 8091.
+#   Host TCP 3002 maps to container TCP 3000.
+#   Review host port availability before deployment.
+#
+# PERSISTENT STORAGE
+#   Contains configuration, authentication data, security keys,
+#   Z-Wave network data and application backup archives.
+#
+#   The default path matches the accompanying hybrid backup script.
+#   If changed, update the backup script accordingly.
+#
+# SECURITY
+#   Restrict access to authorised devices on trusted networks.
+#   Do not expose either port to the public internet.
+#   Docker port mappings alone do not enforce trusted LAN access.
+#   Enable Z-Wave JS UI authentication after installation.
+#   Restrict WebSocket access separately.
+#   Protect the AUX-2 encryption key and Z-Wave security keys.
+#
+# HARDWARE
+#   The tested installation uses a network-connected AUX-2.
+#   No local USB device passthrough is required for this arrangement.
+#
+# IMAGE POLICY
+#   Image pinned by immutable digest to prevent silent upgrades.
+#   Version 11.28.1 verified on 20 December 2026.
+#   Review newer releases and security updates before deployment.
+#
+# DEPLOYMENT
+#   docker compose config --quiet
+#   docker compose up -d zwave_js_ui
+#   docker compose logs --tail=50 zwave_js_ui
+#
+# LIMITATIONS
+#   This standalone example is derived from a working deployment.
+#   The original deployment used an existing Docker network.
+#   This example uses the default Compose network.
+#   The standalone variant has not been independently deployed.
+#
+# REVISION HISTORY
+#   R01 - Standalone publication example derived from the tested
+#         Synology Docker Compose service configuration.
+# =============================================================================
+
+services:
+  zwave_js_ui:
+    image: zwavejs/zwave-js-ui@sha256:3cb6d586b87213e376a91705ad0ad1bbf22e30189e2e26c63e3aadfce79b2f5e
+    container_name: zwave_js_ui
+    restart: unless-stopped
+
+    ports:
+      - "8091:8091"
+      - "3002:3000"
+
+    environment:
+      TZ: Europe/London
+
+    volumes:
+      - /volume1/docker/monitoring/zwave-js-ui/store:/usr/src/app/store

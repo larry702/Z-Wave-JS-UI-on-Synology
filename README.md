@@ -68,7 +68,7 @@ flowchart TB
     zwa2 -- "USB" --- aux2
     aux2 -- "Ethernet + PoE" --- poe
     zui -- "esphome://AUX-2:6053" --> aux2
-    ha -- "ws://NAS:3002" --> zui
+    ha -- "ws://NAS-IP:3002" --> zui
 
     classDef default fill:#ECECFF,stroke:#9370DB,color:#333333
     style site fill:#FFFFDE,stroke:#AAAA33,color:#333333

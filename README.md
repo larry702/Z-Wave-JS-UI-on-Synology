@@ -1,7 +1,7 @@
 # Z-Wave JS UI on Synology
 
 Run an independent **Z-Wave JS UI** server in Docker on a Synology NAS, connect it to
-**Home Assistant** as an extra Z-Wave network, and back it up automatically with
+**Home Assistant** as an additional Z-Wave network to reach hard to access sensors, and back it up automatically with
 verified nightly recovery snapshots.
 
 The Z-Wave radio does not have to be plugged into the NAS. In the tested installation a

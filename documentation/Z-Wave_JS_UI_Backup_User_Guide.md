@@ -7,9 +7,10 @@ For what the project is and how it fits together, start with the
 [README](../README.md). This guide assumes Z-Wave JS UI is already running in Docker and
 connected to Home Assistant (README Parts 1 and 2).
 
-> **Status:** the backups are created and verified every night. A **Store restore was
-> tested** on 27 December 2026 (section 10). **Restoring the controller NVM has not yet
-> been tested**: treat that part of section 11 as an outline.
+> **Status:** the backups are created and verified every night. On 27 December 2026 the
+> restore script's **REVIEW** and **TEST** modes passed on the DS1522+ (section 10).
+> **Restoring the controller NVM has not yet been tested**: treat that part of section 11
+> as an outline.
 
 ---
 
@@ -70,10 +71,33 @@ If your container name or Store path differ, edit the configuration lines near t
 
 ### 3.1 Copy the scripts to the NAS
 
-1. Open **File Station** and go to the `docker` shared folder.
-2. Create a folder called `scripts` if it does not exist.
-3. Upload `zwave_js_ui_backup.sh`, `zwave-backup.mjs` and `zwave_js_ui_restore.sh`
-   into it.
+You need three files from the repository's `scripts/` folder:
+`zwave_js_ui_backup.sh`, `zwave-backup.mjs` and `zwave_js_ui_restore.sh`.
+
+**Option A: File Station (easiest if you are new to SSH)**
+
+1. Download the three files from GitHub to your PC.
+2. Open **File Station** and go to the `docker` shared folder.
+3. Create a folder called `scripts` if it does not exist.
+4. Upload the three files into it.
+
+**Option B: one command over SSH**
+
+This downloads the files straight from GitHub onto the NAS. It only reads from GitHub
+and only adds these three files; nothing else on the NAS changes.
+
+```bash
+cd /volume1/docker/scripts
+for f in zwave_js_ui_backup.sh zwave-backup.mjs zwave_js_ui_restore.sh; do
+  curl -fsSL -o "$f" \
+    "https://raw.githubusercontent.com/larry702/Z-Wave-JS-UI-on-Synology/main/scripts/$f"
+done
+grep -m1 '^# Revision:' zwave_js_ui_backup.sh zwave_js_ui_restore.sh
+bash -n zwave_js_ui_backup.sh && bash -n zwave_js_ui_restore.sh && echo SYNTAX-OK
+```
+
+`curl` prints nothing when a download works. You should then see each script's
+revision and `SYNTAX-OK`, which means the files arrived complete.
 
 The scripts must keep Unix line endings. Upload them as downloaded from GitHub; do not
 open and re-save them in Windows Notepad.
@@ -323,6 +347,44 @@ Your live Z-Wave JS UI keeps running the whole time.
 
    or `RESTORE TEST NOT CONFIRMED`. If it is not confirmed, run a TEST on an older
    snapshot and see section 6 to find out why.
+
+8. Optional: check nothing was left behind. Both commands should print nothing:
+
+   ```bash
+   sudo docker ps -a --filter name=zwave_js_ui_restore_test --format '{{.Names}}'
+   sudo ls /volume1/docker/monitoring/zwave-js-ui/restore-test/
+   ```
+
+### "Where are my devices?"
+
+The TEST copy shows **no devices**, and that is correct. TEST disconnects the copy from
+the radio on purpose, so it can never interfere with your live system, and without a
+radio there are no devices to show.
+
+A phone is a good comparison. The **Store** is your contacts list: names, settings and
+passwords. The **controller (ZWA-2)** is the SIM card that actually connects to the
+network. TEST puts your contacts onto a spare phone **with the SIM taken out**. You can
+open the app and check everything, but no calls come through.
+
+Your devices are still in the controller's memory, talking to your live system as
+normal. After a real restore (**OVERLAY**, section 11) onto your working controller,
+they reappear with their names. If the controller itself is ever replaced, its memory
+comes back with an **NVM restore**.
+
+To see the device names saved in a snapshot (names and locations only, nothing
+secret):
+
+```bash
+sudo cat /volume1/docker/monitoring/zwave-js-ui/recovery/snapshots/<snapshot>/store/nodes.json
+```
+
+### First results
+
+On 27 December 2026 the steps above ran on a Synology DS1522+ with Z-Wave JS UI
+11.28.1. REVIEW and TEST both passed: the current password worked, the security keys
+and settings matched the live system, and the script printed
+`RESTORE TEST PASSED` and removed the test copy. The same test had been done by hand
+earlier that morning (section 13).
 
 > **PuTTY tip:** in PuTTY, **Ctrl+C does not copy**. It stops the running script. To
 > copy, just highlight the text with the mouse. To paste, right-click.

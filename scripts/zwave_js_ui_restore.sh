@@ -2,7 +2,7 @@
 # =============================================================================
 # Z-WAVE JS UI — RESTORE AND RESTORE TEST
 # Filename: zwave_js_ui_restore.sh
-# Revision: R01
+# Revision: R02
 # Revision date: 27 December 2026
 # SPDX-License-Identifier: MIT
 # See repository LICENSE for licence terms.
@@ -68,14 +68,21 @@
 #   /bin/bash /volume1/docker/scripts/zwave_js_ui_restore.sh
 #
 # VALIDATION
-#   R01: isolated tests with simulated Docker (tests/restore_test.sh): PASS.
-#   The same steps as TEST mode were carried out by hand on DSM on
-#   27 December 2026: login, security keys and settings restored: PASS.
-#   TEST and OVERLAY modes of this script have not yet run on DSM.
-#   Controller NVM restore remains untested.
+#   Isolated tests with simulated Docker (tests/restore_test.sh): 23 PASS.
+#   27 December 2026, Synology DS1522+, Z-Wave JS UI 11.28.1:
+#     Manual TEST steps (user guide section 13): PASS.
+#     Script installed from GitHub with curl; revision and syntax: PASS.
+#     REVIEW: 7 snapshots listed, checks passed, root-only copy: PASS.
+#     TEST: serial port cleared in copy, temporary copy on 8093, current
+#           password, security keys and settings matched live: PASS.
+#           "RESTORE TEST PASSED"; container and copy removed: PASS.
+#   OVERLAY: simulation only, deliberately not practised on a live network.
+#   Controller NVM restore remains untested (planned on a spare ZWA-2).
 #
 # REVISION HISTORY
 #   R01 - Initial standalone restore script: REVIEW, TEST and OVERLAY modes.
+#   R02 - Record DSM validation of REVIEW and TEST modes (27 December 2026).
+#         Documentation only; executable code unchanged.
 # =============================================================================
 set -Eeuo pipefail
 umask 077

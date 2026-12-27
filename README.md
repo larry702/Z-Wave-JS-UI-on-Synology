@@ -9,10 +9,11 @@ The Z-Wave radio does not have to be plugged into the NAS. In the tested install
 the network, and the container reaches it over Ethernet using `esphome://`.
 
 > **Status:** working in one home installation since December 2026. Backups are created
-> and verified nightly. A **Store restore was tested** on 27 December 2026: a backup was
-> started as a temporary copy and the login, security keys and settings all came back.
-> **Restoring the controller NVM has not yet been tested.** Read
-> [Limitations](#limitations) before relying on this for your own network.
+> and verified nightly. On 27 December 2026 the restore script's **REVIEW** and **TEST**
+> modes were run on the DS1522+ and passed: a backup came back with its login, security
+> keys and settings ([details](#tested-on-real-hardware)). **Restoring the controller NVM
+> has not yet been tested.** Read [Limitations](#limitations) before relying on this for
+> your own network.
 
 ---
 
@@ -245,7 +246,26 @@ changes during it.
 
 ### Install the scripts
 
-1. Copy both files from [`scripts/`](scripts/) to `/volume1/docker/scripts/`.
+1. Put the three files from [`scripts/`](scripts/) into `/volume1/docker/scripts/`
+   (`zwave_js_ui_backup.sh`, `zwave-backup.mjs` and `zwave_js_ui_restore.sh`). Either:
+
+   - **Option A (File Station):** download them from GitHub to your PC, then upload them
+     to the `docker/scripts` folder. Do not open and re-save them in Windows Notepad.
+   - **Option B (one command over SSH):** download them straight from this repository
+     onto the NAS:
+
+     ```bash
+     cd /volume1/docker/scripts
+     for f in zwave_js_ui_backup.sh zwave-backup.mjs zwave_js_ui_restore.sh; do
+       curl -fsSL -o "$f" \
+         "https://raw.githubusercontent.com/larry702/Z-Wave-JS-UI-on-Synology/main/scripts/$f"
+     done
+     grep -m1 '^# Revision:' zwave_js_ui_backup.sh zwave_js_ui_restore.sh
+     bash -n zwave_js_ui_backup.sh && bash -n zwave_js_ui_restore.sh && echo SYNTAX-OK
+     ```
+
+     `curl` prints nothing when a download succeeds. The last two lines show each
+     script's revision and confirm the files arrived complete (`SYNTAX-OK`).
 2. Create the credential file from
    [`examples/backup-credentials.example`](examples/backup-credentials.example): exactly
    two lines, the Z-Wave JS UI username and then the password.
@@ -353,6 +373,55 @@ flowchart TB
 [user guide](documentation/Z-Wave_JS_UI_Backup_User_Guide.md#10-prove-your-backup-works)
 walks through it step by step, including the manual commands the script runs for you.
 
+### Why TEST shows no devices
+
+TEST mode deliberately **disconnects the copy from the Z-Wave radio**, so it can never
+compete with your live system for it. Without a radio there are no devices to show, so
+the device list is empty. That is expected, not a missing backup.
+
+Think of a phone: the **Store** is your contacts list (names, settings, passwords), and
+the **controller (ZWA-2)** is the SIM card that actually connects to the network. TEST
+restores the contacts onto a spare phone **with the SIM taken out**. You can log in and
+check everything, but no calls come through.
+
+Your devices are kept in two places, and both are in every snapshot:
+
+| Where | What it holds | Comes back with |
+|---|---|---|
+| The controller's memory | Which devices belong to the network, the Home ID, routes | Nothing to do if the same controller is still working; an **NVM restore** if it was replaced |
+| The Z-Wave JS UI Store | Device names, locations, cached details, keys, settings | **OVERLAY** (or the check in **TEST**) |
+
+After an **OVERLAY** onto your working controller, devices reappear with their names.
+
+### Tested on real hardware
+
+On 27 December 2026, on the Synology DS1522+ described above:
+
+1. The restore script was downloaded straight from this repository with `curl`, the same
+   way as Option B, and reported `# Revision: R01` and `SYNTAX-OK`.
+2. **REVIEW** listed all seven snapshots newest first, passed the snapshot checks,
+   named the matching NVM file and made a root-only copy. Nothing live changed.
+3. **TEST** made a private copy, reported `serial port was: SET` and
+   `serial port now: EMPTY`, and started the copy on port 8093. In the browser:
+   - a login screen appeared, and the **current** password worked
+   - the serial port was empty and the **security keys** matched the live system
+   - RF region, WS server (port 3000), MQTT off and the backup settings all matched
+4. The script reported:
+
+   ```
+   RESTORE TEST PASSED for snapshot 20261227T011501 (backup date 2026-12-27)
+   Test container and test copy removed
+   ```
+
+5. Afterwards, no test container, test copy or review copy was left on the NAS.
+
+Earlier the same morning, the same steps were carried out **by hand** (the commands are
+in the [user guide's appendix](documentation/Z-Wave_JS_UI_Backup_User_Guide.md#13-appendix-the-restore-test-by-hand)),
+with the same result.
+
+**OVERLAY** is tested only in simulation, on purpose: it is not practised on a working
+network. **NVM restore** will be tested on a spare controller.
+
 ---
 
 ## Running the tests
@@ -382,10 +451,11 @@ simulated data. They do not replace a real restore TEST on your NAS.
 
 ## Limitations
 
-- **Controller NVM restore has not been tested.** A Store restore was tested by hand on
-  27 December 2026 using the same steps as the restore script's TEST mode. The script's
-  TEST and OVERLAY modes have so far been tested only in simulation. Restoring a
-  controller NVM is a separate controller operation, not a file copy.
+- **Controller NVM restore has not been tested.** Restoring a controller NVM is a
+  separate controller operation, not a file copy. It is planned on a spare ZWA-2.
+- The restore script's **REVIEW** and **TEST** modes passed on DSM on 27 December 2026.
+  **OVERLAY** has been tested only in simulation, deliberately, so a working network is
+  never put at risk.
 - Store backups use an undocumented Z-Wave JS UI endpoint. Re-check after upgrades.
 - The image is pinned by digest. Review release notes before updating, and re-run a
   manual backup after any upgrade.

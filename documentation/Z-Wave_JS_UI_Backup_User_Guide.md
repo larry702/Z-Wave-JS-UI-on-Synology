@@ -340,6 +340,52 @@ The script always removes the temporary copy and container, even when it stops e
 
 ## 11. Restoring for real
 
+The whole restore process at a glance. Pressing Enter at each step takes the safe
+path.
+
+```mermaid
+flowchart TB
+    start["Run zwave_js_ui_restore.sh<br/>as root"] --> pick["Choose a snapshot<br/>(Enter = newest)"]
+    pick --> check{"Snapshot checks<br/>pass?"}
+    check -- "No" --> stop1["Stopped: nothing changed<br/>try an older snapshot"]
+    check -- "Yes" --> mode{"Choose a mode"}
+
+    mode -- "1 (Enter)" --> r1
+    mode -- "2" --> t1
+    mode -- "3" --> o1
+
+    subgraph review["1) REVIEW - live system not touched"]
+        r1["Copy snapshot to<br/>private review folder"] --> r2["Look at the files<br/>delete the folder when done"]
+    end
+
+    subgraph test["2) TEST - live system not touched"]
+        t1["Private copy of the Store"] --> t2["Clear serial port in the copy<br/>(radio disconnected)"]
+        t2 --> t3["Start temporary copy<br/>on port 8093"]
+        t3 --> t4["You log in and compare<br/>settings in the browser"]
+        t4 --> t5["Copy and container<br/>removed automatically"]
+        t5 --> t6{"Every check<br/>matched?"}
+        t6 -- "Yes" --> t7["RESTORE TEST PASSED"]
+        t6 -- "No" --> t8["NOT CONFIRMED<br/>investigate before relying on it"]
+    end
+
+    subgraph overlay["3) OVERLAY - live change"]
+        o1["Type OVERLAY to confirm"] --> o2["Wait for backup lock<br/>stop zwave_js_ui<br/>(network offline)"]
+        o2 --> o3["Safety copy of<br/>current live Store"]
+        o3 --> o4["Restore Store<br/>(logs and sessions kept)"]
+        o4 --> o5{"Restored Store<br/>checks pass?"}
+        o5 -- "Yes" --> o6["Start container,<br/>wait until healthy"]
+        o5 -- "No" --> o7["Container LEFT STOPPED<br/>undo from safety copy"]
+        o6 --> o8["Check Home ID, devices<br/>and Home Assistant"]
+    end
+
+    o8 -.-> nvm["Radio replaced? Restore the NVM<br/>separately in Z-Wave JS UI"]
+
+    classDef default fill:#ECECFF,stroke:#9370DB,color:#333333
+    style review fill:#FFFFDE,stroke:#AAAA33,color:#333333
+    style test fill:#FFFFDE,stroke:#AAAA33,color:#333333
+    style overlay fill:#FFFFDE,stroke:#AAAA33,color:#333333
+```
+
 Run the same script and choose:
 
 - **1) REVIEW** to copy a snapshot to a private folder and look at its files. Nothing

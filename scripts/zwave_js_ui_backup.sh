@@ -176,7 +176,7 @@
 #   Repository client R02 is a documentation-only publication revision.
 #   Container: zwave_js_ui; Z-Wave JS UI v11.28.1; Node.js v24.22.1.
 #
-# SYNLOGY TASK SCHEDULER (CONFIGURED IN TESTED INSTALLATION)
+# SYNOLOGY TASK SCHEDULER (CONFIGURED IN TESTED INSTALLATION)
 #   Task: Z-Wave JS UI Backup - Office; account: root; daily 01:15 local time.
 #   START R03 — Scheduler command (enable only after acceptance):
 #     /bin/bash /volume1/docker/scripts/zwave_js_ui_backup.sh

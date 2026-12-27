@@ -75,7 +75,7 @@
 
 // Z-Wave JS UI backup client. Uses only what ships in the container's Node 24
 // (global fetch + WebSocket). Run it with:
-//   docker exec -i zwave-js-ui node --input-type=module - < zwave-backup.mjs
+//   docker exec -i zwave_js_ui node --input-type=module - < zwave-backup.mjs
 //
 // Env: ZUI_URL       default http://127.0.0.1:8091
 //      ZUI_USER, ZUI_PASS   only if authentication is enabled

@@ -48,15 +48,31 @@ provide for its own apps.
 
 ## How it fits together
 
-```
- Z-Wave devices ))) ZWA-2 ── USB ── AUX-2 ── PoE switch port (VLAN, untagged)
-                                               │
-                                        your LAN / VLANs
-                                               │
-                  Synology NAS ── Docker: zwave_js_ui (Z-Wave JS UI)
-                                   ▲ esphome://<AUX-2>:6053 to the radio
-                                   │ ws://<NAS>:3002 from Home Assistant
-                  Home Assistant ──┘ (third Z-Wave hub)
+```mermaid
+flowchart TB
+    devices["Z-Wave devices"]
+
+    subgraph site["Office"]
+        zwa2["Home Assistant Connect ZWA-2<br/>Z-Wave radio"]
+        aux2["Home Assistant Connect AUX-2<br/>ESPHome network adapter"]
+        poe["PoE switch port<br/>untagged VLAN"]
+    end
+
+    subgraph nas["Synology NAS"]
+        zui["Docker container<br/>zwave_js_ui (Z-Wave JS UI)"]
+    end
+
+    ha["Home Assistant<br/>additional Z-Wave hub"]
+
+    devices -. "Z-Wave radio" .- zwa2
+    zwa2 -- "USB" --- aux2
+    aux2 -- "Ethernet + PoE" --- poe
+    zui -- "esphome://AUX-2:6053" --> aux2
+    ha -- "ws://NAS:3002" --> zui
+
+    classDef default fill:#ECECFF,stroke:#9370DB,color:#333333
+    style site fill:#FFFFDE,stroke:#AAAA33,color:#333333
+    style nas fill:#FFFFDE,stroke:#AAAA33,color:#333333
 ```
 
 - **Radio:** the ZWA-2 stays near the devices it serves. The AUX-2 handles the
@@ -181,6 +197,32 @@ nightly recovery snapshot instead.
     backup-files.txt            fresh NVM and Store ZIP archives from this run
     backup-result.json          client response
     SUCCESS                     backup date
+```
+
+### Backup flow
+
+```mermaid
+flowchart TB
+    subgraph primary["Primary Synology NAS"]
+        sched["DSM Task Scheduler<br/>daily 01:15"] --> wrapper["zwave_js_ui_backup.sh<br/>backup wrapper"]
+        wrapper -- "docker exec" --> client["zwave-backup.mjs<br/>inside the container"]
+        client --> archives["Controller NVM backup<br/>+ Store ZIP"]
+        wrapper -- "stop, copy, compare, restart" --> store["Persistent Store copy"]
+        archives --> snap["Verified recovery snapshot<br/>recovery/snapshots/"]
+        store --> snap
+        wrapper --> logs["Execution logs<br/>readable in File Station"]
+        snap --> central["Central Docker backup<br/>02:00"]
+    end
+
+    subgraph secondary["Secondary Synology NAS"]
+        second["Replicated backup storage<br/>(planned)"]
+    end
+
+    central --> second
+
+    classDef default fill:#ECECFF,stroke:#9370DB,color:#333333
+    style primary fill:#FFFFDE,stroke:#AAAA33,color:#333333
+    style secondary fill:#FFFFDE,stroke:#AAAA33,color:#333333
 ```
 
 ### Nightly sequence

@@ -7,9 +7,9 @@ For what the project is and how it fits together, start with the
 [README](../README.md). This guide assumes Z-Wave JS UI is already running in Docker and
 connected to Home Assistant (README Parts 1 and 2).
 
-> **Important:** the backups are created and verified every night, but a **full restore
-> has not yet been tested**. Treat the restore section as an outline, not a tested
-> procedure.
+> **Status:** the backups are created and verified every night. A **Store restore was
+> tested** on 27 December 2026 (section 10). **Restoring the controller NVM has not yet
+> been tested**: treat that part of section 11 as an outline.
 
 ---
 
@@ -24,8 +24,10 @@ connected to Home Assistant (README Parts 1 and 2).
 7. [After an upgrade](#7-after-an-upgrade)
 8. [Disk space and retention](#8-disk-space-and-retention)
 9. [Running the tests](#9-running-the-tests)
-10. [Restoring (outline, not yet tested)](#10-restoring-outline-not-yet-tested)
-11. [Security reminders](#11-security-reminders)
+10. [Prove your backup works](#10-prove-your-backup-works)
+11. [Restoring for real](#11-restoring-for-real)
+12. [Security reminders](#12-security-reminders)
+13. [Appendix: the restore test by hand](#13-appendix-the-restore-test-by-hand)
 
 ---
 
@@ -70,7 +72,8 @@ If your container name or Store path differ, edit the configuration lines near t
 
 1. Open **File Station** and go to the `docker` shared folder.
 2. Create a folder called `scripts` if it does not exist.
-3. Upload `zwave_js_ui_backup.sh` and `zwave-backup.mjs` into it.
+3. Upload `zwave_js_ui_backup.sh`, `zwave-backup.mjs` and `zwave_js_ui_restore.sh`
+   into it.
 
 The scripts must keep Unix line endings. Upload them as downloaded from GitHub; do not
 open and re-save them in Windows Notepad.
@@ -214,7 +217,8 @@ see a one-off failure that clears on the next night, note it; if it repeats, inv
 
 Whenever you update **Z-Wave JS UI** or the **ZWA-2 firmware**:
 
-1. Run the backup by hand (section 3.3) the same day.
+1. Run the backup by hand (section 3.3) the same day, then run a restore **TEST**
+   (section 10) on that new snapshot.
 2. If it fails with **`Unexpected Office NVM size`**, check the size of the newest NVM
    backup in `store/backups/`. If the new size is consistent across runs and the
    controller is healthy, update the expected size (`40960`) in the script.
@@ -239,45 +243,142 @@ On any Linux machine, or the NAS, from the repository folder:
 ```bash
 bash tests/retention_test.sh scripts/zwave_js_ui_backup.sh
 bash tests/failure_path_test.sh scripts/zwave_js_ui_backup.sh
+bash tests/restore_test.sh scripts/zwave_js_ui_restore.sh
 ```
 
 Both should end with `PASS`. They use temporary files and simulated commands, never touch
 Docker or your real backups, and do not need root. Run them after editing the script.
 
-## 10. Restoring (outline, not yet tested)
+## 10. Prove your backup works
 
-> This section describes the intended approach. It has **not** been tested end to end.
-> Do not try it on your working controller as a test.
+### Why bother?
 
-What you have in each snapshot:
+A backup you have never restored is only a hope. Files can be incomplete, a password
+can be out of date, or a setting can be missing, and you would only find out on the
+day you need it. A **restore test** finds problems while there is still time to fix
+them.
 
-```
-recovery/snapshots/<YYYYMMDDTHHMMSS>/
-  store/              full copy of the Store
-  backup-files.txt    names of that night's NVM backup and Store ZIP
-  backup-result.json
-  SUCCESS
-```
+The restore script's **TEST** mode does this **without touching your live system**:
 
-**Z-Wave JS UI settings lost or damaged (controller fine):**
+1. It makes a private copy of a snapshot.
+2. It **disconnects the copy from your radio**, by clearing the serial port setting in
+   the copy. Two servers must never talk to the same Z-Wave radio at once.
+3. It starts the copy as a temporary second Z-Wave JS UI on port **8093**.
+4. You log in and compare it with your live system in a web browser.
+5. It deletes the temporary copy and container again.
 
-1. Stop the `zwave_js_ui` container.
-2. Rename the current Store folder (keep it, do not delete it).
-3. Copy `store/` from the chosen snapshot back to the Store path, as root.
-4. Start the container and check the control panel shows the expected Home ID and devices.
+Your live Z-Wave JS UI keeps running the whole time.
 
-**Controller (ZWA-2) replaced:**
+### When to run it
 
-1. Restore the Store as above, so the security keys are back.
+- After you first set up the backups
+- After any Z-Wave JS UI upgrade or controller firmware update
+- Every few months, so you know your backups still work
+
+### Step by step
+
+1. Log in to the NAS over SSH and run:
+
+   ```bash
+   sudo /bin/bash /volume1/docker/scripts/zwave_js_ui_restore.sh
+   ```
+
+2. Answer the prompts:
+
+   | Prompt | Answer |
+   |---|---|
+   | Snapshot folder | Press **Enter** (uses the nightly snapshots) |
+   | Select snapshot [1] | Press **Enter** for the newest |
+   | Select mode [1] | Type **2** (TEST) |
+   | Continue? [Y/N] | Type **Y** |
+
+3. Wait for the box that says **TEST COPY RUNNING**. This usually takes under a
+   minute.
+
+4. In your web browser, open `http://<your NAS address>:8093`.
+
+   **Type `http://` yourself.** Some browsers try `https://` and show an error such as
+   "Secure Connection Failed". If the browser warns that the site is not secure, choose
+   **Continue to HTTP Site**. This is normal on your home network.
+
+5. Check each item, and change nothing:
+
+   | Check | What it proves |
+   |---|---|
+   | A **login screen** appears and your **current** username and password work | Your users and login secret were backed up |
+   | **Settings → Z-Wave → Serial port** is empty | The copy is safely disconnected from the radio |
+   | **Settings → Z-Wave → security keys** are filled in, and the first few characters match your live system on port 8091 | Your network's keys were backed up. Without them, secure devices could not be used again |
+   | **RF region**, **Home Assistant (WS server)** and **Backup** settings match live | Your settings were backed up |
+
+   You will see **no devices**. That is expected: the copy has no radio. Device
+   information comes back with the controller NVM (section 11).
+
+6. Back in the SSH window, type **Y** if every check matched, or **N** if not.
+
+7. The script removes the test copy and container, and prints either:
+
+   ```
+   RESTORE TEST PASSED for snapshot 20261227T011500 (backup date 2026-12-27)
+   ```
+
+   or `RESTORE TEST NOT CONFIRMED`. If it is not confirmed, run a TEST on an older
+   snapshot and see section 6 to find out why.
+
+> **PuTTY tip:** in PuTTY, **Ctrl+C does not copy**. It stops the running script. To
+> copy, just highlight the text with the mouse. To paste, right-click.
+
+### If the TEST stops early
+
+| Message | What to do |
+|---|---|
+| `A container named zwave_js_ui_restore_test already exists` | A previous test did not finish. Run `sudo docker rm -f zwave_js_ui_restore_test` and try again |
+| `Test container did not start (is port 8093 free?)` | Another program uses port 8093. Change `TEST_PORT` at the top of the script |
+| `Serial port not cleared: test stopped for safety` | The script refused to start the copy, so your radio is protected. Check the snapshot's `settings.json` is valid |
+| `Test web page did not answer within 2 minutes` | Try again. If it repeats, follow the appendix (section 13) by hand and check `docker logs zwave_restore_test` |
+
+The script always removes the temporary copy and container, even when it stops early.
+
+## 11. Restoring for real
+
+Run the same script and choose:
+
+- **1) REVIEW** to copy a snapshot to a private folder and look at its files. Nothing
+  live changes.
+- **3) OVERLAY** to put a snapshot back as your live Store.
+
+### OVERLAY: Z-Wave JS UI settings lost or damaged (controller fine)
+
+The script:
+
+1. Checks the snapshot, and checks that your live container uses the expected Store
+   folder.
+2. Waits if the nightly backup is running, so the two never clash.
+3. Stops `zwave_js_ui`. **Your Z-Wave network is offline until step 6.**
+4. Saves your current Store to `restore-safety/<time>/store/`, so you can undo.
+5. Puts the snapshot's Store back. Your live `logs/` and `sessions/` are kept.
+6. Checks the result, starts the container and waits until the controller is healthy.
+
+If anything goes wrong during step 5, the container is **left stopped**, so a
+half-restored Store is never used. Copy the safety folder back to undo.
+
+To run it, type **3**, then type **OVERLAY** exactly when asked. Afterwards, check the
+Home ID, a few devices, and Home Assistant.
+
+### Controller (ZWA-2) replaced (outline, not yet tested)
+
+> This part has **not** been tested end to end. Do not practise it on your working
+> controller.
+
+1. Restore the Store with OVERLAY, so the security keys are back.
 2. Connect the replacement ZWA-2.
-3. In Z-Wave JS UI, use the controller's **NVM restore** option with the NVM file listed
-   in `backup-files.txt`.
+3. In Z-Wave JS UI, use the controller's **NVM restore** option with the NVM file the
+   script names (`Matching controller NVM file: …`).
 4. Check the Home ID matches the old network, then check devices respond.
 
 The software version and controller firmware should match what was running when the
 backup was made.
 
-## 11. Security reminders
+## 12. Security reminders
 
 - Snapshots contain the **network security keys** and session secrets. Keep them
   root-only and never upload them anywhere public, including GitHub.
@@ -285,3 +386,53 @@ backup was made.
 - Logs never contain passwords or keys. Keep it that way if you edit the script.
 - Copy snapshots off the NAS as well. A backup on the same NAS does not survive losing the
   NAS.
+
+## 13. Appendix: the restore test by hand
+
+You do not need this section to use the script. It shows the commands TEST mode runs,
+so you can learn what happens underneath or check the script yourself. These are the
+commands used for the first manual test on 27 December 2026. Run them as root.
+
+**1. Make a private copy of a snapshot** (replace the snapshot name):
+
+```bash
+S=/volume1/docker/monitoring/zwave-js-ui/recovery/snapshots/20261227T011500
+T=/volume1/docker/zwave-restore-test
+mkdir -m 700 $T && cp -a $S/store $T/store && echo COPIED
+```
+
+**2. Disconnect the copy from the radio.** This uses the same image as your live
+container and prints only `SET` or `EMPTY`, never the setting itself, because it
+contains the AUX-2 encryption key:
+
+```bash
+IMG=$(docker inspect -f '{{.Config.Image}}' zwave_js_ui)
+docker run --rm -v $T/store:/s --entrypoint node "$IMG" -e '
+const fs=require("fs"),f="/s/settings.json",s=JSON.parse(fs.readFileSync(f));
+console.log("serial port was:", s.zwave && s.zwave.port ? "SET" : "EMPTY");
+s.zwave.port=""; fs.writeFileSync(f, JSON.stringify(s,null,2));
+console.log("serial port now:", JSON.parse(fs.readFileSync(f)).zwave.port===""?"EMPTY":"ERROR");'
+```
+
+You must see `serial port now: EMPTY`. **If you do not, stop here.**
+
+**3. Start the temporary copy** on port 8093, with no Home Assistant port:
+
+```bash
+docker run -d --name zwave_restore_test -p 8093:8091 \
+  -e TZ=Europe/London -v $T/store:/usr/src/app/store "$IMG"
+docker ps --filter name=zwave_restore_test --format '{{.Names}}  {{.Status}}'
+```
+
+**4. Check it in your browser** exactly as in section 10, step 5.
+
+**5. Clean up.** The copy contains your keys, so always remove it:
+
+```bash
+docker rm -f zwave_restore_test
+rm -rf /volume1/docker/zwave-restore-test
+docker ps -a --filter name=zwave_restore_test --format '{{.Names}}'
+```
+
+The last command should print nothing.
+

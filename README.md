@@ -9,7 +9,9 @@ The Z-Wave radio does not have to be plugged into the NAS. In the tested install
 the network, and the container reaches it over Ethernet using `esphome://`.
 
 > **Status:** working in one home installation since December 2026. Backups are created
-> and verified nightly. **A full restore has not yet been tested.** Read
+> and verified nightly. A **Store restore was tested** on 27 December 2026: a backup was
+> started as a temporary copy and the login, security keys and settings all came back.
+> **Restoring the controller NVM has not yet been tested.** Read
 > [Limitations](#limitations) before relying on this for your own network.
 
 ---
@@ -23,6 +25,7 @@ the network, and the container reaches it over Ethernet using `esphome://`.
 - [Part 1: Deploy Z-Wave JS UI](#part-1-deploy-z-wave-js-ui)
 - [Part 2: Connect Home Assistant](#part-2-connect-home-assistant)
 - [Part 3: Automated backups](#part-3-automated-backups)
+- [Part 4: Restore and prove your backups](#part-4-restore-and-prove-your-backups)
 - [Running the tests](#running-the-tests)
 - [Security](#security)
 - [Limitations](#limitations)
@@ -89,10 +92,12 @@ flowchart TB
 | [`examples/docker-compose.yaml`](examples/docker-compose.yaml) | Compose service for Z-Wave JS UI, image pinned by digest |
 | [`scripts/zwave-backup.mjs`](scripts/zwave-backup.mjs) | Backup client run inside the container: authenticates, waits for readiness, creates a controller **NVM** backup and a **Store** ZIP |
 | [`scripts/zwave_js_ui_backup.sh`](scripts/zwave_js_ui_backup.sh) | Nightly wrapper for Synology Task Scheduler: runs the client, verifies the archives, takes a consistent copy of the Store with the container stopped, restarts it, publishes a snapshot and applies retention |
+| [`scripts/zwave_js_ui_restore.sh`](scripts/zwave_js_ui_restore.sh) | Restore menu: **REVIEW** a snapshot, **TEST** it safely in a temporary copy, or **OVERLAY** it onto the live Store |
 | [`examples/central-backup-integration.sh`](examples/central-backup-integration.sh) | Example of collecting the latest verified snapshot into a wider Docker backup job |
 | [`examples/backup-credentials.example`](examples/backup-credentials.example) | Template for the credential file used by the wrapper |
 | [`tests/retention_test.sh`](tests/retention_test.sh) | Isolated test of the retention logic, synthetic data only |
 | [`tests/failure_path_test.sh`](tests/failure_path_test.sh) | Isolated test of failure handling, with Docker and Synology commands simulated |
+| [`tests/restore_test.sh`](tests/restore_test.sh) | Isolated test of all three restore modes, with Docker simulated |
 | [`documentation/`](documentation/) | User guide |
 | [`LICENSE`](LICENSE) | MIT licence |
 
@@ -281,6 +286,30 @@ a snapshot on the same NAS does not protect against losing that NAS.
 
 ---
 
+## Part 4: Restore and prove your backups
+
+A backup you have never restored is only a hope. `zwave_js_ui_restore.sh` lets you use
+the snapshots the nightly job creates:
+
+| Mode | What it does | Live system |
+|---|---|---|
+| **1) REVIEW** (default) | Checks a snapshot and copies it to a private folder to look at | Not touched |
+| **2) TEST** | Starts the snapshot as a temporary copy on port 8093, with its radio connection removed, so you can log in and compare settings. Cleans up afterwards | Not touched |
+| **3) OVERLAY** | Restores the snapshot over the live Store, with a safety copy first | Z-Wave network offline for a short time |
+
+```bash
+sudo /bin/bash /volume1/docker/scripts/zwave_js_ui_restore.sh
+```
+
+Pressing Enter always chooses the safe option, and OVERLAY only runs if you type
+`OVERLAY`. The controller NVM is never written automatically.
+
+**Run a TEST every few months and after every upgrade.** The
+[user guide](documentation/Z-Wave_JS_UI_Backup_User_Guide.md#10-prove-your-backup-works)
+walks through it step by step, including the manual commands the script runs for you.
+
+---
+
 ## Running the tests
 
 The tests use temporary directories and simulated commands. They never touch Docker,
@@ -289,10 +318,11 @@ your Store or Synology ACLs, and do not need root.
 ```bash
 bash tests/retention_test.sh scripts/zwave_js_ui_backup.sh
 bash tests/failure_path_test.sh scripts/zwave_js_ui_backup.sh
+bash tests/restore_test.sh scripts/zwave_js_ui_restore.sh
 ```
 
-Both should finish with `PASS`. They check retention and failure handling only; they do
-not prove that a restore will work.
+All three should finish with `PASS`. They check the scripts' logic and safety rules with
+simulated data. They do not replace a real restore TEST on your NAS.
 
 ## Security
 
@@ -307,8 +337,10 @@ not prove that a restore will work.
 
 ## Limitations
 
-- **Restore has not been tested.** A documented recovery procedure is still to come.
-  Restoring a controller NVM is a separate controller operation, not a file copy.
+- **Controller NVM restore has not been tested.** A Store restore was tested by hand on
+  27 December 2026 using the same steps as the restore script's TEST mode. The script's
+  TEST and OVERLAY modes have so far been tested only in simulation. Restoring a
+  controller NVM is a separate controller operation, not a file copy.
 - Store backups use an undocumented Z-Wave JS UI endpoint. Re-check after upgrades.
 - The image is pinned by digest. Review release notes before updating, and re-run a
   manual backup after any upgrade.

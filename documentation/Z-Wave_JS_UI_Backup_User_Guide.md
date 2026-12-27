@@ -156,7 +156,53 @@ If you see `FAIL:` instead, go to [section 6](#6-when-a-backup-fails).
 
 After a week or so of successful runs, consider turning off the scheduled backups inside
 Z-Wave JS UI (Settings → Backup), so there is one schedule to keep an eye on. Keep any
-event-based NVM backups if your version offers them.
+event-based NVM backups if your version offers them (section 3.6).
+
+### 3.6 "Backup on event": keep it on, but wait before pairing
+
+In Z-Wave JS UI, **Settings → Backup → Controller (NVM) Backup → Backup on event**
+saves a copy of the controller's memory **just before** you add, remove or replace a
+device. If something goes wrong while the network is changing, you have a backup from
+seconds before. Keep it switched on.
+
+It changes how adding a device feels. When you click **Add device**, Z-Wave JS UI first
+shows **"Waiting for NVM Backup…"** for a few seconds. During that time the controller
+is **not listening for new devices yet**. The pairing countdown (for example
+"28s remaining") only starts **after** the backup, when you see
+**"Inclusion is started. Please put your device in INCLUSION MODE"**.
+
+```mermaid
+flowchart LR
+    click["Add device<br/>in Z-Wave JS UI"] --> backup
+
+    subgraph wait["1) Wait - do not press the device button yet"]
+        backup["Waiting for NVM Backup...<br/>(a few seconds)<br/>controller NOT listening"]
+    end
+
+    backup --> listen
+
+    subgraph now["2) Now press the device button"]
+        listen["Inclusion is started<br/>Please put your device<br/>in INCLUSION MODE"] --> timer["Countdown starts here<br/>(for example 28s remaining)"]
+    end
+
+    timer --> paired["Device added<br/>name and location set"]
+
+    classDef default fill:#ECECFF,stroke:#9370DB,color:#333333
+    style wait fill:#FFFFDE,stroke:#AAAA33,color:#333333
+    style now fill:#FFFFDE,stroke:#AAAA33,color:#333333
+```
+
+**So: wait for "put your device in INCLUSION MODE", then press the device's button.**
+If you press it during "Waiting for NVM Backup…", the device's own pairing mode may run
+out before the controller is ready, and it looks as if you ran out of time. The backup
+does not shorten your pairing time.
+
+The orange warning in that settings section ("Some 700 series controllers may stop
+functioning properly") does not apply to the ZWA-2, which is an 800-series controller.
+
+These event backups are saved with names like
+`NVM_20261225120319before_start_inclusion_.bin`, in the same folder as the nightly NVM
+backups (see section 8).
 
 ## 4. Checking that backups are working
 
@@ -259,6 +305,41 @@ Whenever you update **Z-Wave JS UI** or the **ZWA-2 firmware**:
   Store, plus 100 MB**.
 - It never deletes the current snapshot, files it does not recognise, links or incomplete
   snapshots.
+
+### Where "Backup on event" NVM files are stored, how long they are kept, and what is inside them
+
+**What is inside:** each NVM file is a copy of the controller's own memory: the Home ID,
+which devices belong to the network, and their routes. It is what you would restore onto
+a replacement ZWA-2.
+
+**Where it is stored:** there is no temporary location. From the moment it is made, an
+NVM backup has one permanent home:
+
+1. Z-Wave JS UI reads the controller's memory (over the network, through the AUX-2).
+2. It writes the file straight to `/usr/src/app/store/backups/nvm/` inside the
+   container. Because the Store is bind-mounted, that folder **is**
+   `/volume1/docker/monitoring/zwave-js-ui/store/backups/nvm/` on the NAS disk: the same
+   place seen two ways, not a copy. It survives if the container is deleted and
+   recreated.
+3. Later, the nightly backup (01:15 in the tested setup) copies the whole Store,
+   including this file, into a recovery snapshot, and the central backup (02:00) copies
+   that snapshot again.
+
+Nightly and "on event" NVM backups share this folder:
+
+```bash
+sudo ls -la /volume1/docker/monitoring/zwave-js-ui/store/backups/nvm/
+```
+
+**How long they are kept:**
+
+- **Nightly NVM backups** (`NVM_<14 digits>.bin`) are pruned to the latest 45.
+- **"On event" NVM backups** (for example `NVM_…before_start_inclusion_.bin`) are **not**
+  pruned by the script, because it never deletes file names it does not recognise. They
+  build up slowly. At about 40 KB each, a hundred of them is only about 4 MB. If you want
+  to tidy them, delete old ones by hand, never the newest.
+- Every nightly snapshot copies the whole Store, so event backups are included in the
+  snapshots as well.
 
 ## 9. Running the tests
 

@@ -293,6 +293,10 @@ changes during it.
 
 6. Once you have confirmed several successful runs, consider turning off the scheduled
    backups inside Z-Wave JS UI so there is one schedule to monitor.
+   Keep **Backup on event** switched on. When you add a device, wait until Z-Wave JS UI
+   says **"put your device in INCLUSION MODE"** before pressing the device's button. The
+   pairing countdown only starts after its short NVM backup
+   ([user guide 3.6](documentation/Z-Wave_JS_UI_Backup_User_Guide.md#36-backup-on-event-keep-it-on-but-wait-before-pairing)).
 
 Execution logs are written to `/volume1/docker/monitoring/zwave-js-ui/logs/` and can be
 read by DSM administrators in File Station. Recovery data stays root-only.
